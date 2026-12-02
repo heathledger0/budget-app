@@ -75,7 +75,7 @@ const INCOME_KEYWORDS: { keywords: string[]; categoryId: string }[] = [
 ];
 
 function toAmount(raw: string): number | undefined {
-  const value = Number(raw.replace(/[,.]/g, ''));
+  const value = Number(raw.replace(/[,. ]/g, ''));
   return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
@@ -218,10 +218,67 @@ function splitMessageBlocks(text: string): string[] {
   return starts.map((start, i) => text.slice(start, starts[i + 1] ?? text.length));
 }
 
+// A bank / Toss app's transaction-history screen: each row is
+//   "[MM.DD] 사용처   -60,000원"   (date only on the first row of each day)
+//   "HH:MM          587,381원"    (running balance)
+// with spending shown as negative and deposits without a sign.
+const LIST_BALANCE_LINE = /^\s*\d{1,2}\s*:\s*\d{2}\s+[\d,. ]+\s*(?:원|[%¢&#@$€£])?\s*$/;
+// "원" is often misread as a symbol ("-58129%", "-40,000¢") and the comma as a space
+// or nothing ("-4 508").
+const LIST_ROW =
+  /^\s*(?:(\d{1,2}[._]\s*\d{1,2}|\d{3,4})[._]?\s+)?(.*?[가-힣A-Za-z].*?)\s+([-—–~_]?)\s*(\d{1,3}(?:[,. ]\d{3})+|\d{3,})\s*(원|[%¢&#@$€£])?\s*$/;
+
+function parseTransactionList(text: string): ParsedReceipt[] | undefined {
+  const lines = text.split('\n');
+  if (lines.filter((line) => LIST_BALANCE_LINE.test(line)).length < 2) return undefined;
+
+  const items: ParsedReceipt[] = [];
+  let month: number | undefined;
+  let day: number | undefined;
+  for (const line of lines) {
+    if (/^\s*\d{1,2}\s*:\s*\d{2}/.test(line)) continue; // time + balance line
+    const match = line.match(LIST_ROW);
+    if (!match) continue;
+    const [, dateToken, rawLabel, sign, rawAmount, won] = match;
+    if (!sign && !won) continue;
+
+    if (dateToken) {
+      const digits = dateToken.replace(/[._\s]/g, '');
+      const parsedDay = Number(digits.slice(-2));
+      const monthDigits = /[._]/.test(dateToken)
+        ? dateToken.split(/[._]/)[0].trim()
+        : digits.slice(0, -2);
+      const parsedMonth = Number(monthDigits);
+      if (parsedDay >= 1 && parsedDay <= 31) day = parsedDay;
+      // OCR often drops a digit of the month ("11.26" → "1.26", "11.22" → "122");
+      // the rows of one screen are consecutive days, so a one-digit month only counts
+      // when nothing earlier on the screen said otherwise.
+      if (parsedMonth >= 1 && parsedMonth <= 12 && (monthDigits.length === 2 || month === undefined)) {
+        month = parsedMonth;
+      }
+    }
+
+    const label = tidyLabel(rawLabel);
+    const direction = sign ? 'out' : 'in';
+    items.push({
+      rawText: line,
+      amount: toAmount(rawAmount),
+      label,
+      month,
+      day,
+      categoryId: direction === 'out' ? guessCategory(label, line, direction) : undefined,
+      direction,
+    });
+  }
+  return items.length > 0 ? items : undefined;
+}
+
 // Best-effort: callers should treat every item as a prefill to confirm/edit, never as
 // a final value. A message whose amount couldn't be read is still listed (amount left
 // blank) rather than silently dropped.
 export function parseMessages(text: string): ParsedReceipt[] {
+  const listed = parseTransactionList(text);
+  if (listed) return listed;
   const parsed = splitMessageBlocks(text)
     .map(parseBlock)
     .filter((item) => item.amount !== undefined || /승인|입금|출금|이체/.test(item.rawText));

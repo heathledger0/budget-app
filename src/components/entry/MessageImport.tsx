@@ -142,8 +142,8 @@ export default function MessageImport() {
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-blue-700 dark:text-blue-300">
-          📩 은행 입출금·체크카드 문자를 캡처해서 올리거나 문자 내용을 복사해 붙여넣으면 금액·날짜·
-          사용처를 읽어 항목으로 만들어드려요. 신용카드 문자는 신용카드 메뉴에서 올려주세요(같은
+          📩 은행 입출금·체크카드 문자나 토스·은행 앱의 거래내역 화면을 캡처해서 올리거나, 문자
+          내용을 복사해 붙여넣으면 금액·날짜·사용처를 읽어 항목으로 만들어드려요. 신용카드 문자는 신용카드 메뉴에서 올려주세요(같은
           지출이 두 번 잡히지 않도록).
         </p>
         <div className="flex shrink-0 gap-2">
